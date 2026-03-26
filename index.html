@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Split Battle</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;900&family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <h1>Split <span>Battle</span></h1>
+  <p>Olympic distance · split comparison</p>
+</header>
+
+<div class="layout">
+  <div class="sidebar">
+    <div id="athlete-list"></div>
+
+    <div>
+      <div class="section-label">Scoring system</div>
+      <div class="scoring-info">
+        <table class="scoring-table">
+          <thead>
+            <tr>
+              <th>Segment</th><th>Interval</th><th>Pts (1st–3rd)</th><th>Pts (4th–6th)</th><th>7th+</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="seg-tag" style="background:rgba(41,182,200,0.15);color:var(--swim)">Swim</span></td>
+              <td>20s</td><td>5</td><td>4→3→2</td><td>1</td>
+            </tr>
+            <tr>
+              <td><span class="seg-tag" style="background:rgba(167,139,250,0.15);color:var(--t1)">T1/T2</span></td>
+              <td>20s</td><td>5</td><td>4→3→2</td><td>1</td>
+            </tr>
+            <tr>
+              <td><span class="seg-tag" style="background:rgba(245,158,11,0.15);color:var(--bike)">Bike</span></td>
+              <td>2m30s</td><td>5</td><td>4→3→2</td><td>1</td>
+            </tr>
+            <tr>
+              <td><span class="seg-tag" style="background:rgba(248,113,113,0.15);color:var(--run)">Run</span></td>
+              <td>2m30s</td><td>5</td><td>4→3→2</td><td>1</td>
+            </tr>
+          </tbody>
+        </table>
+        <p style="font-size:11px;color:var(--muted);margin-top:10px;line-height:1.6;">Points awarded vs slowest athlete in each segment. Diminishing returns: 5pts × 3, then 4, 3, 2, then 1pt per interval beyond.</p>
+      </div>
+    </div>
+
+    <div class="athlete-form">
+      <h3>Add athlete</h3>
+      <div class="field">
+        <label>Name</label>
+        <input type="text" id="inp-name" placeholder="e.g. Alex" />
+      </div>
+      <div class="seg-grid">
+        <div class="seg-field">
+          <label><span class="seg-dot" style="background:var(--swim)"></span>Swim (mm:ss)</label>
+          <input type="text" id="inp-swim" placeholder="18:30" />
+        </div>
+        <div class="seg-field">
+          <label><span class="seg-dot" style="background:var(--t1)"></span>T1 (mm:ss)</label>
+          <input type="text" id="inp-t1" placeholder="1:10" />
+        </div>
+        <div class="seg-field">
+          <label><span class="seg-dot" style="background:var(--bike)"></span>Bike (mm:ss)</label>
+          <input type="text" id="inp-bike" placeholder="65:00" />
+        </div>
+        <div class="seg-field">
+          <label><span class="seg-dot" style="background:var(--t2)"></span>T2 (mm:ss)</label>
+          <input type="text" id="inp-t2" placeholder="0:50" />
+        </div>
+        <div class="seg-field" style="grid-column:1/-1;">
+          <label><span class="seg-dot" style="background:var(--run)"></span>Run (mm:ss)</label>
+          <input type="text" id="inp-run" placeholder="42:00" />
+        </div>
+      </div>
+      <div class="color-row">
+        <label>Colour</label>
+        <input type="color" id="inp-color" value="#29b6c8" />
+      </div>
+      <button class="btn" onclick="addAthlete()">Add athlete</button>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('progress')">Race progress</button>
+      <button class="tab" onclick="switchTab('splits')">Split times</button>
+      <button class="tab" onclick="switchTab('points')">Points leaderboard</button>
+    </div>
+
+    <div id="tab-progress" class="tab-panel active">
+      <!-- Map -->
+      <div class="chart-wrap" style="padding:0;overflow:hidden;">
+        <div id="race-map" style="width:100%;height:520px;border-radius:10px;"></div>
+      </div>
+
+      <!-- Progress chart -->
+      <div class="chart-wrap">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.6rem;">
+          <div class="chart-title" style="margin-bottom:0;">Race progress — distance vs time</div>
+          <span id="scrubber-label" style="font-family:'DM Mono',monospace;font-size:12px;color:var(--accent);min-width:70px;text-align:right;"></span>
+        </div>
+        <div id="seg-legend" style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:0.8rem;"></div>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:1rem;">
+          <span style="font-size:11px;color:var(--muted);letter-spacing:0.08em;text-transform:uppercase;white-space:nowrap;">Scrub</span>
+          <input type="range" id="scrubber" min="0" max="1000" step="10" value="1000" style="flex:1;" oninput="onScrub(this.value)" />
+          <button class="slider-play-btn" id="play-btn" onclick="togglePlay()">&#9654;</button>
+        </div>
+        <div class="chart-container" style="height:340px;">
+          <canvas id="progressChart"></canvas>
+        </div>
+      </div>
+      <div class="chart-wrap">
+        <div class="chart-title">Segment time comparison</div>
+        <div class="chart-container">
+          <canvas id="segChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-splits" class="tab-panel">
+      <div id="splits-table-wrap"></div>
+    </div>
+
+    <div id="tab-points" class="tab-panel">
+      <div id="leaderboard-wrap"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const COLORS_DEFAULT = ['#29b6c8','#f59e0b','#f87171','#a78bfa','#34d399','#fb923c','#60a5fa','#e879f9'];
+let colorIdx = 0;
+
+const SEGS = [
+  { key: 'swim', label: 'Swim', color: '#29b6c8', interval: 20,  dist: 1500  },
+  { key: 't1',   label: 'T1',   color: '#a78bfa', interval: 20,  dist: 300   },
+  { key: 'bike', label: 'Bike', color: '#f59e0b', interval: 150, dist: 40000 },
+  { key: 't2',   label: 'T2',   color: '#a78bfa', interval: 20,  dist: 150   },
+  { key: 'run',  label: 'Run',  color: '#f87171', interval: 150, dist: 10000 },
+];
+
+const TOTAL_DIST = SEGS.reduce((s, g) => s + g.dist, 0); // 51950 m
+
+const SEG_END_DIST = (() => {
+  let cum = 0; return SEGS.map(s => { cum += s.dist; return cum; });
+})();
+const SEG_START_DIST = [0, ...SEG_END_DIST.slice(0, -1)];
+
+let athletes = [];
+let progressChart = null, segChart = null;
+let scrubFrac = 1.0;
+let playRaf = null, playStartTs = null, playStartFrac = 0;
+const PLAY_DURATION = 35000;
+
+// ── Time / distance helpers ───────────────────────────────────────────────────
+
+function parseTime(s) {
+  s = s.trim(); if (!s) return null;
+  const p = s.split(':').map(Number);
+  if (p.length === 2) return p[0]*60 + p[1];
+  if (p.length === 3) return p[0]*3600 + p[1]*60 + p[2];
+  return null;
+}
+
+function formatTime(secs) {
+  secs = Math.round(secs);
+  if (secs >= 3600) {
+    const h = Math.floor(secs/3600), m = Math.floor((secs%3600)/60), s = secs%60;
+    return `${h}:${m.toString().padStart(2,'0')}:${s.toString().padStart(2,'0')}`;
+  }
+  return `${Math.floor(secs/60)}:${(secs%60).toString().padStart(2,'0')}`;
+}
+
+function formatDist(m) {
+  return m >= 1000 ? (m/1000).toFixed(1)+' km' : Math.round(m)+' m';
+}
+
+function athleteTotalTime(a) {
+  return SEGS.reduce((s, seg) => s + a.splits[seg.key], 0);
+}
+
+function distAtTime(athlete, t) {
+  if (t <= 0) return 0;
+  let elapsed = 0;
+  for (let i = 0; i < SEGS.length; i++) {
+    const seg = SEGS[i], segT = athlete.splits[seg.key];
+    if (t < elapsed + segT) {
+      return SEG_START_DIST[i] + ((t - elapsed) / segT) * seg.dist;
+    }
+    elapsed += segT;
+  }
+  return TOTAL_DIST;
+}
+
+// ── Scoring ───────────────────────────────────────────────────────────────────
+
+function calcPoints(timeGained, interval) {
+  if (timeGained <= 0) return 0;
+  const intervals = Math.floor(timeGained / interval);
+  let pts = 0;
+  for (let i = 0; i < intervals; i++) {
+    if (i < 3) pts += 5;
+    else if (i < 6) pts += 4;
+    else if (i < 9) pts += 3;
+    else if (i < 12) pts += 2;
+    else pts += 1;
+  }
+  return pts;
+}
+
+// ── Athlete management ────────────────────────────────────────────────────────
+
+function addAthlete() {
+  const name = document.getElementById('inp-name').value.trim();
+  if (!name) { alert('Please enter a name.'); return; }
+  const splits = {};
+  for (const seg of SEGS) {
+    const t = parseTime(document.getElementById('inp-'+seg.key).value);
+    if (t === null) { alert(`Invalid time for ${seg.label}. Use mm:ss format.`); return; }
+    splits[seg.key] = t;
+  }
+  const color = document.getElementById('inp-color').value;
+  athletes.push({ id: Date.now(), name, splits, color });
+  colorIdx = (colorIdx+1) % COLORS_DEFAULT.length;
+  document.getElementById('inp-color').value = COLORS_DEFAULT[colorIdx];
+  document.getElementById('inp-name').value = '';
+  SEGS.forEach(s => document.getElementById('inp-'+s.key).value = '');
+  render();
+}
+
+function removeAthlete(id) {
+  athletes = athletes.filter(a => a.id !== id);
+  render();
+}
+
+// ── Scrubber ──────────────────────────────────────────────────────────────────
+
+function onScrub(val) {
+  scrubFrac = parseInt(val) / 1000;
+  updateScrubberLabel();
+  updateProgressChart();
+  updateMap();
+}
+
+function updateScrubberLabel() {
+  const el = document.getElementById('scrubber-label');
+  if (!el || !athletes.length) return;
+  if (scrubFrac >= 1) { el.textContent = 'Full race'; return; }
+  const maxT = Math.max(...athletes.map(athleteTotalTime));
+  el.textContent = formatTime(scrubFrac * maxT);
+}
+
+// ── Play ──────────────────────────────────────────────────────────────────────
+
+function togglePlay() {
+  const btn = document.getElementById('play-btn');
+  if (playRaf) {
+    cancelAnimationFrame(playRaf);
+    playRaf = null; playStartTs = null;
+    btn.innerHTML = '&#9654;';
+    return;
+  }
+  if (scrubFrac >= 1) { scrubFrac = 0; document.getElementById('scrubber').value = 0; }
+  playStartFrac = scrubFrac;
+  playStartTs = null;
+  btn.innerHTML = '&#9646;&#9646;';
+
+  function step(ts) {
+    if (!playStartTs) playStartTs = ts;
+    const elapsed = ts - playStartTs;
+    const remaining = 1 - playStartFrac;
+    scrubFrac = Math.min(1, playStartFrac + remaining * (elapsed / PLAY_DURATION));
+    document.getElementById('scrubber').value = Math.round(scrubFrac * 1000);
+    updateScrubberLabel();
+    updateProgressChart();
+    updateMap();
+    if (scrubFrac < 1) {
+      playRaf = requestAnimationFrame(step);
+    } else {
+      playRaf = null; playStartTs = null;
+      btn.innerHTML = '&#9654;';
+    }
+  }
+  playRaf = requestAnimationFrame(step);
+}
+
+// ── Segment legend ────────────────────────────────────────────────────────────
+
+function renderSegLegend() {
+  const el = document.getElementById('seg-legend');
+  if (!el) return;
+  el.innerHTML = SEGS.map(s =>
+    `<span style="display:flex;align-items:center;gap:5px;font-size:11px;
+      font-family:'Barlow Condensed',sans-serif;font-weight:700;
+      letter-spacing:0.07em;text-transform:uppercase;color:${s.color};">
+      <span style="width:14px;height:3px;background:${s.color};border-radius:2px;display:inline-block;opacity:0.7;"></span>
+      ${s.label}&nbsp;<span style="opacity:0.55;font-weight:400;">${formatDist(s.dist)}</span>
+    </span>`
+  ).join('');
+}
+
+// ── Chart.js plugins ──────────────────────────────────────────────────────────
+
+// Draws subtle tinted horizontal background bands per segment (based on distance)
+const segBandPlugin = {
+  id: 'segBands',
+  beforeDatasetsDraw(chart) {
+    if (!athletes.length) return;
+
+    const { ctx, scales: { x: xScale, y: yScale } } = chart;
+
+    let d = 0; // cumulative distance
+
+    SEGS.forEach(seg => {
+      const dStart = d;
+      const dEnd = d + seg.dist;
+
+      const y1 = yScale.getPixelForValue(dStart);
+      const y2 = yScale.getPixelForValue(dEnd);
+
+      ctx.save();
+
+      // Draw horizontal band across full width
+      ctx.fillStyle = seg.color + '14';
+      ctx.fillRect(
+        xScale.left,
+        Math.min(y1, y2),
+        xScale.right - xScale.left,
+        Math.abs(y2 - y1)
+      );
+
+      // Label centered in the band
+      const midY = (y1 + y2) / 2;
+
+      ctx.fillStyle = seg.color + '80';
+      ctx.font = '700 10px Barlow Condensed, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+
+      ctx.fillText(
+        seg.label.toUpperCase(),
+        xScale.left + 6,
+        midY
+      );
+
+      ctx.restore();
+
+      d += seg.dist;
+    });
+  }
+};
+
+// Draws a vertical line + time label at the current scrub position
+const scrubLinePlugin = {
+  id: 'scrubLine',
+  afterDatasetsDraw(chart) {
+    if (!athletes.length || scrubFrac <= 0 || scrubFrac >= 1) return;
+    const maxT = Math.max(...athletes.map(athleteTotalTime));
+    const t = scrubFrac * maxT;
+    const { ctx, scales: { x: xScale, y: yScale } } = chart;
+    const x = xScale.getPixelForValue(t);
+    ctx.save();
+    ctx.setLineDash([3, 4]);
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x, yScale.top);
+    ctx.lineTo(x, yScale.bottom);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // Draw current position dot for each athlete
+    athletes.forEach(a => {
+      const d = distAtTime(a, Math.min(t, athleteTotalTime(a)));
+      const y = yScale.getPixelForValue(d);
+      ctx.beginPath();
+      ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.fillStyle = a.color;
+      ctx.fill();
+      ctx.strokeStyle = '#0d0f14';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    });
+    // Time label
+    ctx.fillStyle = 'rgba(232,234,240,0.75)';
+    ctx.font = '11px DM Mono, monospace';
+    ctx.textAlign = x > chart.width * 0.8 ? 'right' : 'left';
+    ctx.fillText(formatTime(t), x + (x > chart.width * 0.8 ? -6 : 6), yScale.top + 13);
+    ctx.restore();
+  }
+};
+
+// ── Dynamic viewport ──────────────────────────────────────────────────────────
+// Returns { xMax, yMax } — the visible axis extents for the current scrub pos.
+// Y snaps to the end of the next segment boundary so we always show complete
+// segments, giving a clean sense of "how far through this leg" athletes are.
+// A small padding factor (5%) keeps lines from bumping the chart edge.
+
+function getViewport() {
+  const maxT = Math.max(...athletes.map(athleteTotalTime));
+  const scrubT = scrubFrac * maxT;
+
+  // Furthest any athlete has travelled at this time
+  const maxDist = Math.max(...athletes.map(a => distAtTime(a, Math.min(scrubT, athleteTotalTime(a)))));
+
+  // Snap Y to the end of the segment the leader is currently in, plus one segment ahead
+  // so the next boundary is always visible
+  let yMax = TOTAL_DIST;
+  for (let i = 0; i < SEG_END_DIST.length; i++) {
+    if (maxDist <= SEG_END_DIST[i]) {
+      // Show through to end of NEXT segment (or race end) for lookahead
+      yMax = SEG_END_DIST[Math.min(i + 1, SEG_END_DIST.length - 1)];
+      break;
+    }
+  }
+  // Never show less than the swim distance up front
+  yMax = Math.max(yMax, SEG_END_DIST[0]);
+  // 8% top padding so lines don't crowd the top edge
+  yMax = yMax * 1.08;
+
+  // X: show through to when the slowest athlete reaches the same distance as
+  // the leader, plus ~8% breathing room
+  const slowestTimeAtLeaderDist = Math.max(
+    ...athletes.map(a => {
+      // binary-search the time when this athlete reaches maxDist
+      let lo = 0, hi = athleteTotalTime(a);
+      for (let i = 0; i < 40; i++) {
+        const mid = (lo + hi) / 2;
+        distAtTime(a, mid) < maxDist ? lo = mid : hi = mid;
+      }
+      return hi;
+    })
+  );
+  const xMax = Math.max(slowestTimeAtLeaderDist * 1.08, scrubT * 1.08, 60);
+
+  return { xMax, yMax };
+}
+
+// ── Progress chart ────────────────────────────────────────────────────────────
+
+function buildProgressDatasets() {
+  const maxT = Math.max(...athletes.map(athleteTotalTime));
+  const scrubT = scrubFrac * maxT;
+  const { xMax } = getViewport();
+  const step = Math.max(5, Math.round(xMax / 300));
+
+  return athletes.map(a => {
+    const aMaxT = athleteTotalTime(a);
+    const pts = [];
+    const tEnd = Math.min(scrubT, aMaxT);
+    for (let t = 0; t <= tEnd + step; t += step) {
+      const tc = Math.min(t, tEnd);
+      pts.push({ x: tc, y: distAtTime(a, tc) });
+      if (tc >= tEnd) break;
+    }
+    return {
+      label: a.name,
+      data: pts,
+      borderColor: a.color,
+      backgroundColor: 'transparent',
+      pointRadius: 0,
+      pointHoverRadius: 5,
+      pointHoverBackgroundColor: a.color,
+      tension: 0,
+      borderWidth: 2.5,
+      fill: false,
+    };
+  });
+}
+
+function updateProgressChart() {
+  if (!progressChart || !athletes.length) return;
+  const datasets = buildProgressDatasets();
+  const { xMax, yMax } = getViewport();
+  progressChart.data.datasets.forEach((ds, i) => {
+    if (datasets[i]) ds.data = datasets[i].data;
+  });
+  progressChart.options.scales.x.max = xMax;
+  progressChart.options.scales.y.max = yMax;
+  progressChart.update('none');
+}
+
+function renderCharts() {
+  if (!athletes.length) {
+    if (progressChart) { progressChart.destroy(); progressChart = null; }
+    if (segChart) { segChart.destroy(); segChart = null; }
+    return;
+  }
+
+  const { xMax, yMax } = getViewport();
+  const datasets = buildProgressDatasets();
+
+  const pCtx = document.getElementById('progressChart').getContext('2d');
+  if (progressChart) progressChart.destroy();
+  progressChart = new Chart(pCtx, {
+    type: 'line',
+    data: { datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      parsing: false,
+      plugins: {
+        legend: {
+          labels: { color: '#7a8099', font: { family: 'Barlow Condensed', size: 13, weight: '700' }, boxWidth: 12 }
+        },
+        tooltip: {
+          backgroundColor: '#1e232f',
+          borderColor: 'rgba(255,255,255,0.1)',
+          borderWidth: 1,
+          titleColor: '#e8eaf0',
+          bodyColor: '#7a8099',
+          callbacks: {
+            title: items => `Time: ${formatTime(items[0].parsed.x)}`,
+            label: ctx => ` ${ctx.dataset.label}: ${formatDist(ctx.parsed.y)}`
+          }
+        }
+      },
+      scales: {
+        x: {
+          type: 'linear', min: 0, max: xMax,
+          ticks: { color: '#7a8099', font: { family: 'DM Mono', size: 11 }, callback: v => formatTime(v), maxTicksLimit: 10 },
+          grid: { color: 'rgba(255,255,255,0.05)' },
+          title: { display: true, text: 'Time', color: '#3a3f52', font: { size: 11 } }
+        },
+        y: {
+          min: 0, max: yMax,
+          ticks: { color: '#7a8099', font: { family: 'DM Mono', size: 11 }, callback: v => formatDist(v), maxTicksLimit: 8 },
+          grid: { color: 'rgba(255,255,255,0.05)' },
+          title: { display: true, text: 'Distance', color: '#3a3f52', font: { size: 11 } }
+        }
+      }
+    },
+    plugins: [segBandPlugin, scrubLinePlugin],
+  });
+
+  // Segment bar chart
+  const segDatasets = athletes.map(a => ({
+    label: a.name,
+    data: SEGS.map(seg => parseFloat((a.splits[seg.key] / 60).toFixed(3))),
+    backgroundColor: a.color + 'cc',
+    borderColor: a.color,
+    borderWidth: 1,
+    borderRadius: 3,
+  }));
+
+  const sCtx = document.getElementById('segChart').getContext('2d');
+  if (segChart) segChart.destroy();
+  segChart = new Chart(sCtx, {
+    type: 'bar',
+    data: { labels: SEGS.map(s => s.label), datasets: segDatasets },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { color: '#7a8099', font: { family: 'Barlow Condensed', size: 13, weight: '700' }, boxWidth: 12 } },
+        tooltip: {
+          backgroundColor: '#1e232f', borderColor: 'rgba(255,255,255,0.1)', borderWidth: 1,
+          titleColor: '#e8eaf0', bodyColor: '#7a8099',
+          callbacks: { label: ctx => ` ${ctx.dataset.label}: ${formatTime(ctx.raw * 60)}` }
+        }
+      },
+      scales: {
+        x: { ticks: { color: '#7a8099', font: { family: 'Barlow Condensed', size: 12 } }, grid: { color: 'rgba(255,255,255,0.05)' } },
+        y: {
+          ticks: { color: '#7a8099', font: { family: 'DM Mono', size: 11 }, callback: v => formatTime(v*60) },
+          grid: { color: 'rgba(255,255,255,0.05)' },
+          title: { display: true, text: 'Time', color: '#3a3f52', font: { size: 11 } }
+        }
+      }
+    }
+  });
+}
+
+// ── Athlete list ──────────────────────────────────────────────────────────────
+
+function renderAthleteList() {
+  const el = document.getElementById('athlete-list');
+  if (!athletes.length) { el.innerHTML = ''; return; }
+  el.innerHTML = athletes.map(a => {
+    const total = athleteTotalTime(a);
+    const pills = SEGS.map(seg =>
+      `<span class="split-pill" style="color:${seg.color};border-color:${seg.color}22">${seg.label} ${formatTime(a.splits[seg.key])}</span>`
+    ).join('');
+    return `<div class="athlete-card">
+      <div class="athlete-swatch" style="background:${a.color}"></div>
+      <div class="athlete-info">
+        <div class="athlete-name">${a.name}</div>
+        <div class="athlete-splits">${pills}</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:4px;font-family:'DM Mono',monospace;">Total ${formatTime(total)}</div>
+      </div>
+      <button class="remove-btn" onclick="removeAthlete(${a.id})">×</button>
+    </div>`;
+  }).join('');
+}
+
+// ── Splits table ──────────────────────────────────────────────────────────────
+
+function renderSplitsTable() {
+  const el = document.getElementById('splits-table-wrap');
+  if (!athletes.length) { el.innerHTML = `<div class="empty-state"><p>Add athletes to see split times.</p></div>`; return; }
+  const totalTimes = athletes.map(a => athleteTotalTime(a));
+  const sortedIdx = [...athletes.keys()].sort((i, j) => totalTimes[i] - totalTimes[j]);
+  const slowest = {};
+  SEGS.forEach(seg => { slowest[seg.key] = Math.max(...athletes.map(x => x.splits[seg.key])); });
+
+  const cols = `40px 1fr repeat(${SEGS.length + 1}, 90px)`;
+  let html = `<div class="leaderboard">
+    <div style="display:grid;grid-template-columns:${cols};padding:10px 1.25rem;border-bottom:1px solid var(--border);">
+      <span style="font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:var(--muted)">#</span>
+      <span style="font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:var(--muted)">Athlete</span>
+      ${SEGS.map(s => `<span style="font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:var(--muted);text-align:right">${s.label}</span>`).join('')}
+      <span style="font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:var(--muted);text-align:right">Total</span>
+    </div>`;
+
+  sortedIdx.forEach((ai, rank) => {
+    const a = athletes[ai];
+    const segCells = SEGS.map(seg => {
+      const diff = a.splits[seg.key] - slowest[seg.key];
+      const delta = diff === 0
+        ? `<span style="display:inline-block;min-width:52px;font-size:10px;">&nbsp;</span>`
+        : `<span style="display:inline-block;min-width:52px;font-size:10px;color:var(--swim)">${diff < 0 ? '' : '+'}${formatTime(Math.abs(diff))}</span>`;
+      return `<div style="text-align:right;font-family:'DM Mono',monospace;font-size:13px;display:flex;flex-direction:column;align-items:flex-end;gap:2px;">
+        <span>${formatTime(a.splits[seg.key])}</span>${delta}</div>`;
+    }).join('');
+    html += `<div class="lb-row" style="display:grid;grid-template-columns:${cols};padding:10px 1.25rem;align-items:center;">
+      <span class="lb-rank ${rank===0?'r1':rank===1?'r2':rank===2?'r3':''}">${rank+1}</span>
+      <span class="lb-name"><span style="width:10px;height:10px;border-radius:50%;background:${a.color};display:inline-block;flex-shrink:0"></span>${a.name}</span>
+      ${segCells}
+      <div style="text-align:right;font-family:'Barlow Condensed',sans-serif;font-size:18px;font-weight:700;">${formatTime(totalTimes[ai])}</div>
+    </div>`;
+  });
+  html += '</div>';
+  el.innerHTML = html;
+}
+
+// ── Points leaderboard ────────────────────────────────────────────────────────
+
+function renderLeaderboard() {
+  const el = document.getElementById('leaderboard-wrap');
+  if (athletes.length < 2) { el.innerHTML = `<div class="empty-state"><p>Add at least 2 athletes to calculate points.</p></div>`; return; }
+  const slowest = {};
+  SEGS.forEach(seg => { slowest[seg.key] = Math.max(...athletes.map(a => a.splits[seg.key])); });
+
+  const allPts = athletes.map(a => {
+    const segPts = {};
+    let total = 0;
+    SEGS.forEach(seg => {
+      const pts = calcPoints(slowest[seg.key] - a.splits[seg.key], seg.interval);
+      segPts[seg.key] = pts; total += pts;
+    });
+    return { athlete: a, segPts, total };
+  });
+
+  allPts.sort((a, b) => b.total - a.total);
+  const maxPts = allPts[0].total || 1;
+
+  let html = `<div class="leaderboard">
+    <div class="lb-header">
+      <span>#</span><span>Athlete</span>
+      ${SEGS.map(s => `<span>${s.label}</span>`).join('')}
+      <span>Total</span>
+    </div>`;
+
+  allPts.forEach(({ athlete: a, segPts, total }, rank) => {
+    const pct = (total / maxPts) * 100;
+    const barSegs = SEGS.map(seg => {
+      const share = total > 0 ? (segPts[seg.key] / total) * pct : 0;
+      return `<div style="flex:${share.toFixed(2)};background:${seg.color};opacity:0.85;min-width:${share > 0 ? '2px' : '0'};"></div>`;
+    }).join('');
+    const spacer = `<div style="flex:${(100 - pct).toFixed(2)};"></div>`;
+
+    html += `<div class="lb-row">
+      <div class="lb-rank ${rank===0?'r1':rank===1?'r2':rank===2?'r3':''}">${rank+1}</div>
+      <div>
+        <div class="lb-name"><span style="width:10px;height:10px;border-radius:50%;background:${a.color};display:inline-block;flex-shrink:0"></span>${a.name}</div>
+        <div class="pts-bar" style="background:var(--surface2);">${barSegs}${spacer}</div>
+      </div>
+      ${SEGS.map(seg => `<div class="lb-pts">${segPts[seg.key]}</div>`).join('')}
+      <div class="lb-total">${total}</div>
+    </div>`;
+  });
+
+  html += '</div>';
+  el.innerHTML = html;
+}
+
+// ── Tab switching ─────────────────────────────────────────────────────────────
+
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach((t, i) => {
+    t.classList.toggle('active', ['progress','splits','points'][i] === name);
+  });
+  document.querySelectorAll('.tab-panel').forEach(p => {
+    p.classList.toggle('active', p.id === 'tab-'+name);
+  });
+}
+
+// ── Main render ───────────────────────────────────────────────────────────────
+
+function render() {
+  renderAthleteList();
+  renderSegLegend();
+  updateScrubberLabel();
+  renderCharts();
+  renderSplitsTable();
+  renderLeaderboard();
+  updateMap();
+}
+
+// ── GPX Track data ────────────────────────────────────────────────────────────
+// Format: [lat, lon, cumDistMetres, segIdx]
+// segIdx: 0=swim 1=t1 2=bike 3=t2 4=run
+
+const TRACK_SEG_COLORS = ['#29b6c8','#a78bfa','#f59e0b','#a78bfa','#f87171'];
+const TRACK = [[-36.847385,174.831991,0.0,0],[-36.847351,174.832001,4.1,0],[-36.847281,174.832026,12.5,0],[-36.847175,174.832063,25.3,0],[-36.847064,174.83211,38.9,0],[-36.846963,174.832154,51.3,0],[-36.846875,174.832198,62.2,0],[-36.846789,174.832239,72.9,0],[-36.846696,174.832286,84.5,0],[-36.846618,174.832325,94.3,0],[-36.846548,174.832372,103.5,0],[-36.846474,174.83241,112.7,0],[-36.846392,174.832444,122.8,0],[-36.846332,174.832482,130.6,0],[-36.846257,174.832526,140.2,0],[-36.846198,174.832564,147.8,0],[-36.84614,174.832603,155.6,0],[-36.846078,174.832613,162.8,0],[-36.846029,174.832556,170.5,0],[-36.84599,174.832465,180.1,0],[-36.845957,174.832359,190.7,0],[-36.845921,174.832268,200.1,0],[-36.84588,174.832177,209.8,0],[-36.845858,174.832101,217.3,0],[-36.845837,174.831999,227.1,0],[-36.845809,174.831889,237.7,0],[-36.845777,174.831796,247.2,0],[-36.845745,174.831701,256.7,0],[-36.84572,174.831612,265.4,0],[-36.845692,174.831529,273.8,0],[-36.845645,174.831445,283.3,0],[-36.845614,174.831365,291.6,0],[-36.845577,174.831274,301.1,0],[-36.845545,174.831167,311.7,0],[-36.845539,174.831074,320.3,0],[-36.845583,174.831003,328.6,0],[-36.845656,174.830948,338.5,0],[-36.845739,174.830886,349.7,0],[-36.845801,174.830834,358.3,0],[-36.845862,174.830798,366.2,0],[-36.845919,174.830756,373.8,0],[-36.845986,174.830719,382.3,0],[-36.846063,174.830694,391.6,0],[-36.846135,174.830673,400.2,0],[-36.846188,174.830656,406.4,0],[-36.846245,174.830636,413.3,0],[-36.846325,174.830599,423.2,0],[-36.846401,174.830569,432.5,0],[-36.846481,174.830566,441.7,0],[-36.846536,174.830594,448.7,0],[-36.846548,174.83066,455.0,0],[-36.846524,174.830757,464.4,0],[-36.846492,174.830852,474.0,0],[-36.846472,174.83094,482.5,0],[-36.846465,174.83101,489.0,0],[-36.846459,174.831065,494.2,0],[-36.846447,174.831113,498.8,0],[-36.84643,174.831158,503.4,0],[-36.846413,174.831185,506.6,0],[-36.846398,174.83124,512.0,0],[-36.846369,174.831337,521.6,0],[-36.846344,174.831456,533.0,0],[-36.846334,174.831562,542.9,0],[-36.846314,174.831641,550.6,0],[-36.8463,174.831706,556.8,0],[-36.846285,174.831773,563.3,0],[-36.846272,174.831851,570.7,0],[-36.846252,174.831937,579.0,0],[-36.846229,174.832018,587.0,0],[-36.846214,174.832095,594.3,0],[-36.846199,174.832165,601.0,0],[-36.846177,174.832248,609.1,0],[-36.846151,174.832333,617.6,0],[-36.846134,174.832413,625.3,0],[-36.846125,174.832475,631.1,0],[-36.846119,174.832546,637.8,0],[-36.8461,174.832627,645.5,0],[-36.846072,174.832671,650.8,0],[-36.846021,174.832643,657.3,0],[-36.845978,174.832565,666.0,0],[-36.84594,174.832471,675.8,0],[-36.845922,174.832378,684.8,0],[-36.84592,174.832269,694.9,0],[-36.845894,174.832167,704.8,0],[-36.845846,174.832072,715.2,0],[-36.845802,174.831973,725.7,0],[-36.845779,174.831875,735.1,0],[-36.845766,174.831773,744.8,0],[-36.845756,174.83167,754.4,0],[-36.845733,174.83158,763.2,0],[-36.84571,174.83149,771.9,0],[-36.845688,174.831399,780.7,0],[-36.845649,174.831321,789.3,0],[-36.845607,174.83124,798.3,0],[-36.845564,174.831157,807.4,0],[-36.845546,174.831073,815.5,0],[-36.84559,174.830997,824.3,0],[-36.845655,174.830925,834.3,0],[-36.845709,174.830885,841.5,0],[-36.845772,174.83084,850.0,0],[-36.845836,174.830793,858.6,0],[-36.845904,174.830737,868.0,0],[-36.845978,174.830697,877.4,0],[-36.84605,174.83067,886.1,0],[-36.846102,174.830643,892.6,0],[-36.846154,174.83062,899.1,0],[-36.846213,174.830593,906.3,0],[-36.846276,174.83056,914.2,0],[-36.846351,174.830551,922.9,0],[-36.846389,174.830549,927.4,0],[-36.846429,174.83056,932.1,0],[-36.846455,174.830615,938.0,0],[-36.846479,174.830691,945.6,0],[-36.846471,174.830759,952.0,0],[-36.846446,174.830834,959.5,0],[-36.846423,174.83092,967.9,0],[-36.84641,174.831013,976.7,0],[-36.8464,174.831108,985.6,0],[-36.846384,174.831189,993.4,0],[-36.846363,174.831265,1000.8,0],[-36.846349,174.831353,1009.1,0],[-36.84632,174.831441,1017.9,0],[-36.846299,174.831505,1024.4,0],[-36.846286,174.831561,1029.8,0],[-36.846266,174.831631,1036.7,0],[-36.846243,174.831704,1044.0,0],[-36.846222,174.831793,1052.6,0],[-36.846205,174.831879,1060.8,0],[-36.846182,174.831952,1068.0,0],[-36.84616,174.83202,1074.8,0],[-36.84614,174.832097,1082.4,0],[-36.84612,174.832174,1089.8,0],[-36.846113,174.832243,1096.3,0],[-36.846117,174.832318,1103.3,0],[-36.846118,174.832393,1110.3,0],[-36.846117,174.83246,1116.5,0],[-36.84612,174.832534,1123.3,0],[-36.846108,174.832605,1130.0,0],[-36.846072,174.83264,1135.4,0],[-36.846026,174.83258,1143.1,0],[-36.845987,174.832493,1152.4,0],[-36.845952,174.832415,1160.7,0],[-36.845925,174.832335,1168.8,0],[-36.845905,174.832249,1177.0,0],[-36.845882,174.832164,1185.3,0],[-36.845852,174.832085,1193.5,0],[-36.845815,174.832,1202.4,0],[-36.845788,174.831911,1211.3,0],[-36.84578,174.831812,1220.5,0],[-36.845772,174.831698,1231.1,0],[-36.845736,174.831594,1241.7,0],[-36.845707,174.831504,1250.6,0],[-36.845674,174.831418,1259.5,0],[-36.845651,174.831328,1268.3,0],[-36.845617,174.831232,1278.0,0],[-36.845577,174.831142,1287.6,0],[-36.845555,174.831057,1295.8,0],[-36.845598,174.830981,1304.5,0],[-36.845649,174.830914,1313.0,0],[-36.845704,174.830875,1320.4,0],[-36.845761,174.830843,1327.6,0],[-36.845824,174.83081,1335.6,0],[-36.845884,174.830761,1343.9,0],[-36.845951,174.830717,1352.6,0],[-36.846018,174.83068,1361.1,0],[-36.846091,174.830654,1369.9,0],[-36.846156,174.830628,1377.8,0],[-36.846216,174.830603,1385.2,0],[-36.846278,174.830583,1392.5,0],[-36.846343,174.83056,1400.4,0],[-36.846404,174.830535,1407.8,0],[-36.846466,174.83052,1415.1,0],[-36.846537,174.830511,1423.4,0],[-36.846614,174.8305,1432.4,0],[-36.846678,174.83047,1440.4,0],[-36.846709,174.830437,1445.1,0],[-36.846739,174.830422,1448.8,0],[-36.846814,174.830381,1458.3,0],[-36.846916,174.830306,1472.1,0],[-36.847116,174.830138,1500.0,0],[-36.847116,174.830138,1500.0,1],[-36.847312,174.83051,1560.0,1],[-36.847507,174.830882,1620.0,1],[-36.847702,174.831255,1680.0,1],[-36.847898,174.831627,1740.0,1],[-36.848093,174.831999,1800.0,1],[-36.848093,174.831999,1800.0,2],[-36.848203,174.832916,1885.8,2],[-36.848197,174.833841,1971.5,2],[-36.847967,174.834686,2054.1,2],[-36.847564,174.835359,2132.1,2],[-36.84709,174.835969,2210.8,2],[-36.847331,174.836815,2294.0,2],[-36.847712,174.837627,2381.2,2],[-36.848065,174.838496,2471.4,2],[-36.848406,174.839341,2559.1,2],[-36.848792,174.840132,2644.8,2],[-36.849206,174.840888,2729.7,2],[-36.849577,174.841699,2816.3,2],[-36.849906,174.84249,2898.8,2],[-36.850206,174.843335,2984.4,2],[-36.850379,174.844251,3071.5,2],[-36.850565,174.845181,3160.3,2],[-36.850746,174.846082,3246.4,2],[-36.85088,174.846991,3332.0,2],[-36.850782,174.847957,3422.1,2],[-36.850341,174.848767,3512.9,2],[-36.850056,174.84967,3602.7,2],[-36.849906,174.85064,3694.3,2],[-36.850044,174.851504,3775.9,2],[-36.850232,174.851607,3799.7,2],[-36.849964,174.850928,3869.9,2],[-36.85005,174.850093,3947.8,2],[-36.850244,174.849196,4033.9,2],[-36.850619,174.848345,4123.8,2],[-36.850944,174.847456,4214.4,2],[-36.850926,174.846487,4304.1,2],[-36.850724,174.845548,4394.2,2],[-36.850529,174.844582,4486.4,2],[-36.850324,174.843612,4579.4,2],[-36.850094,174.842668,4670.8,2],[-36.849723,174.841833,4759.3,2],[-36.849343,174.840946,4852.4,2],[-36.848899,174.840079,4947.7,2],[-36.848446,174.839181,5046.0,2],[-36.848061,174.838245,5143.5,2],[-36.847692,174.837329,5238.5,2],[-36.847294,174.836465,5330.8,2],[-36.847335,174.835599,5411.1,2],[-36.847932,174.834934,5503.7,2],[-36.848302,174.834141,5588.7,2],[-36.848346,174.833243,5671.9,2],[-36.848365,174.8323,5759.4,2],[-36.848277,174.831314,5851.2,2],[-36.847997,174.830407,5941.3,2],[-36.847778,174.829548,6024.8,2],[-36.847419,174.828767,6108.1,2],[-36.846708,174.828435,6196.0,2],[-36.845945,174.82811,6289.3,2],[-36.845419,174.827332,6383.7,2],[-36.845079,174.826373,6480.8,2],[-36.844811,174.825367,6579.0,2],[-36.844553,174.824436,6670.2,2],[-36.845059,174.823748,6756.8,2],[-36.845523,174.822849,6855.8,2],[-36.845825,174.821785,6960.4,2],[-36.845803,174.820716,7059.5,2],[-36.84573,174.819683,7155.4,2],[-36.845611,174.818664,7250.9,2],[-36.845469,174.817682,7343.3,2],[-36.845881,174.817044,7419.3,2],[-36.846655,174.817224,7510.3,2],[-36.847418,174.81744,7600.9,2],[-36.848168,174.817943,7699.4,2],[-36.848865,174.818408,7790.9,2],[-36.849577,174.818548,7874.3,2],[-36.850259,174.817995,7968.4,2],[-36.850864,174.817331,8061.6,2],[-36.851365,174.81655,8154.2,2],[-36.851756,174.815697,8245.3,2],[-36.852034,174.814812,8333.4,2],[-36.851906,174.81394,8415.4,2],[-36.85145,174.813096,8509.7,2],[-36.851342,174.812131,8600.0,2],[-36.851147,174.811199,8689.2,2],[-36.850984,174.810278,8776.6,2],[-36.851208,174.809414,8860.6,2],[-36.851753,174.808663,8954.6,2],[-36.852112,174.807849,9040.7,2],[-36.852333,174.806952,9127.6,2],[-36.852566,174.806066,9214.0,2],[-36.852793,174.805134,9304.2,2],[-36.852981,174.804345,9380.5,2],[-36.853213,174.803443,9468.1,2],[-36.853378,174.802354,9570.9,2],[-36.853407,174.801287,9669.7,2],[-36.853326,174.800234,9767.7,2],[-36.853143,174.799237,9862.4,2],[-36.85285,174.798287,9956.7,2],[-36.852493,174.797412,10047.6,2],[-36.852061,174.796585,10139.1,2],[-36.851542,174.795831,10231.2,2],[-36.850958,174.795127,10325.2,2],[-36.850373,174.794473,10416.0,2],[-36.849794,174.793822,10506.1,2],[-36.849198,174.793143,10599.4,2],[-36.848624,174.792419,10693.8,2],[-36.848218,174.791539,10788.0,2],[-36.847955,174.790584,10881.5,2],[-36.847893,174.789633,10969.8,2],[-36.847902,174.788728,11053.7,2],[-36.847777,174.78832,11094.2,2],[-36.847825,174.789131,11169.5,2],[-36.847836,174.790055,11255.1,2],[-36.847982,174.790999,11344.1,2],[-36.848276,174.791891,11433.4,2],[-36.848665,174.792698,11520.7,2],[-36.849229,174.793357,11610.0,2],[-36.849804,174.793998,11699.3,2],[-36.850387,174.794665,11790.8,2],[-36.85099,174.795355,11885.4,2],[-36.851596,174.796075,11982.2,2],[-36.85212,174.796867,12077.3,2],[-36.852556,174.797741,12172.6,2],[-36.852896,174.798674,12267.6,2],[-36.853136,174.799656,12362.7,2],[-36.85327,174.800646,12455.7,2],[-36.853315,174.801658,12549.6,2],[-36.853251,174.802688,12645.3,2],[-36.853062,174.803666,12738.4,2],[-36.852849,174.804437,12814.0,2],[-36.852637,174.805188,12887.8,2],[-36.85234,174.806082,12977.4,2],[-36.852131,174.80706,13071.1,2],[-36.851892,174.808034,13165.5,2],[-36.851449,174.808809,13253.7,2],[-36.851007,174.809561,13340.1,2],[-36.85086,174.810431,13422.4,2],[-36.851061,174.811397,13514.8,2],[-36.851264,174.812376,13608.5,2],[-36.851417,174.813352,13700.6,2],[-36.851872,174.814183,13793.9,2],[-36.851898,174.815084,13877.3,2],[-36.851578,174.815948,13965.5,2],[-36.851158,174.816751,14054.4,2],[-36.850625,174.817465,14144.8,2],[-36.85,174.818058,14235.6,2],[-36.849315,174.818475,14323.8,2],[-36.848588,174.818097,14414.9,2],[-36.847879,174.817653,14506.7,2],[-36.847218,174.817251,14591.8,2],[-36.846505,174.817097,14675.4,2],[-36.845757,174.816977,14762.7,2],[-36.845322,174.817658,14843.4,2],[-36.845513,174.818718,14944.0,2],[-36.845641,174.819797,15045.1,2],[-36.845716,174.82088,15145.8,2],[-36.845701,174.821955,15245.4,2],[-36.845397,174.822956,15344.5,2],[-36.844962,174.82385,15441.4,2],[-36.844478,174.824629,15532.8,2],[-36.844793,174.825606,15630.4,2],[-36.845069,174.826587,15726.6,2],[-36.845414,174.827506,15820.7,2],[-36.845895,174.828231,15908.0,2],[-36.84662,174.828524,15996.1,2],[-36.847338,174.828868,16085.1,2],[-36.847732,174.82966,16171.5,2],[-36.847986,174.830541,16258.2,2],[-36.848221,174.831463,16347.8,2],[-36.848333,174.832482,16443.1,2],[-36.848307,174.833547,16541.7,2],[-36.848118,174.834568,16638.8,2],[-36.847578,174.835417,16739.3,2],[-36.847111,174.836236,16832.4,2],[-36.847537,174.837185,16933.2,2],[-36.847942,174.838153,17034.3,2],[-36.848334,174.839093,17132.5,2],[-36.848741,174.840008,17229.4,2],[-36.849209,174.840858,17325.0,2],[-36.849616,174.841759,17420.8,2],[-36.849958,174.842618,17509.7,2],[-36.850257,174.843553,17602.9,2],[-36.850456,174.844565,17699.5,2],[-36.850665,174.845596,17797.9,2],[-36.850861,174.846581,17892.0,2],[-36.850888,174.84759,17985.5,2],[-36.850516,174.848501,18080.2,2],[-36.850136,174.849403,18174.6,2],[-36.849959,174.850412,18270.2,2],[-36.850004,174.851379,18360.0,2],[-36.850254,174.85174,18404.2,2],[-36.850013,174.851121,18468.0,2],[-36.850038,174.850124,18560.3,2],[-36.850262,174.849044,18663.7,2],[-36.850754,174.848098,18768.2,2],[-36.850943,174.846981,18873.9,2],[-36.85078,174.84587,18978.5,2],[-36.850537,174.844741,19086.9,2],[-36.850306,174.843603,19195.5,2],[-36.850013,174.842518,19301.7,2],[-36.849603,174.841582,19400.5,2],[-36.849145,174.840597,19506.0,2],[-36.848626,174.839609,19615.4,2],[-36.848168,174.838528,19728.8,2],[-36.847722,174.837441,19841.8,2],[-36.847267,174.836421,19950.0,2],[-36.847451,174.835486,20039.1,2],[-36.848089,174.834679,20144.2,2],[-36.848373,174.833685,20241.9,2],[-36.848374,174.832592,20343.2,2],[-36.848333,174.831526,20441.9,2],[-36.848016,174.830471,20546.4,2],[-36.847748,174.829448,20646.0,2],[-36.847216,174.828643,20742.7,2],[-36.846344,174.828279,20849.1,2],[-36.845589,174.827692,20952.0,2],[-36.845178,174.826691,21056.3,2],[-36.844842,174.825619,21162.9,2],[-36.84454,174.824558,21267.2,2],[-36.845076,174.823742,21365.0,2],[-36.845565,174.82282,21467.4,2],[-36.845821,174.821752,21570.6,2],[-36.845787,174.820629,21674.8,2],[-36.845684,174.819514,21778.7,2],[-36.84555,174.818395,21883.5,2],[-36.845453,174.817345,21981.4,2],[-36.846211,174.817094,22072.1,2],[-36.847037,174.817307,22169.8,2],[-36.847816,174.817705,22267.1,2],[-36.848563,174.81818,22364.1,2],[-36.849303,174.818591,22457.9,2],[-36.850001,174.818214,22545.8,2],[-36.850629,174.81759,22638.6,2],[-36.851171,174.816874,22730.0,2],[-36.851622,174.816059,22821.8,2],[-36.851931,174.815152,22913.1,2],[-36.852032,174.814231,22999.1,2],[-36.851583,174.813395,23092.3,2],[-36.85134,174.812405,23188.3,2],[-36.85118,174.811427,23280.7,2],[-36.850993,174.810484,23370.6,2],[-36.851101,174.809516,23461.2,2],[-36.85161,174.808728,23554.9,2],[-36.852041,174.807972,23641.0,2],[-36.852261,174.807032,23731.7,2],[-36.852502,174.806111,23821.4,2],[-36.852766,174.805238,23907.9,2],[-36.852947,174.804465,23982.4,2],[-36.853169,174.803618,24065.0,2],[-36.853336,174.802603,24160.9,2],[-36.853395,174.80163,24251.3,2],[-36.853355,174.800671,24340.2,2],[-36.853243,174.799733,24428.0,2],[-36.853028,174.798797,24518.2,2],[-36.852736,174.797933,24605.1,2],[-36.85239,174.797127,24689.8,2],[-36.851939,174.796377,24776.7,2],[-36.851433,174.795669,24864.7,2],[-36.850882,174.795043,24950.8,2],[-36.850341,174.794435,25035.0,2],[-36.849801,174.79382,25119.6,2],[-36.849241,174.793181,25207.3,2],[-36.848707,174.792521,25294.3,2],[-36.848313,174.791719,25381.4,2],[-36.848034,174.790849,25468.2,2],[-36.847911,174.789929,25554.6,2],[-36.847898,174.789005,25640.2,2],[-36.847842,174.788268,25708.7,2],[-36.847816,174.788922,25769.4,2],[-36.847837,174.789781,25848.9,2],[-36.847928,174.79071,25935.6,2],[-36.848164,174.791593,26021.8,2],[-36.848505,174.792402,26106.5,2],[-36.848977,174.793087,26190.2,2],[-36.849505,174.793656,26271.0,2],[-36.850012,174.79424,26350.7,2],[-36.850528,174.794835,26432.0,2],[-36.851057,174.795426,26514.1,2],[-36.851587,174.796041,26597.8,2],[-36.852031,174.796738,26680.3,2],[-36.852431,174.797481,26763.3,2],[-36.852761,174.798278,26846.3,2],[-36.853026,174.79914,26931.9,2],[-36.853205,174.800023,27016.2,2],[-36.853295,174.800906,27098.7,2],[-36.853308,174.801814,27182.8,2],[-36.853239,174.802741,27269.0,2],[-36.853073,174.803612,27351.9,2],[-36.85287,174.804312,27420.9,2],[-36.852688,174.80501,27488.8,2],[-36.852397,174.80583,27571.9,2],[-36.852205,174.806719,27657.2,2],[-36.852001,174.807623,27744.1,2],[-36.851751,174.808482,27828.9,2],[-36.85123,174.809134,27914.2,2],[-36.850874,174.809954,28000.5,2],[-36.850954,174.81087,28085.9,2],[-36.851174,174.811776,28173.6,2],[-36.851331,174.812698,28260.9,2],[-36.85157,174.813582,28347.3,2],[-36.851952,174.81434,28430.3,2],[-36.851872,174.815189,28509.4,2],[-36.851566,174.815999,28592.4,2],[-36.851161,174.816726,28674.5,2],[-36.850688,174.817377,28755.9,2],[-36.85014,174.817942,28838.1,2],[-36.849512,174.818383,28921.5,2],[-36.848843,174.818265,28999.6,2],[-36.84817,174.81781,29088.2,2],[-36.847502,174.817397,29174.5,2],[-36.846826,174.817181,29255.3,2],[-36.846135,174.817023,29336.5,2],[-36.845471,174.817181,29414.8,2],[-36.845419,174.818099,29500.1,2],[-36.845559,174.819049,29589.6,2],[-36.845655,174.81998,29676.4,2],[-36.845726,174.820894,29761.5,2],[-36.845729,174.821787,29844.2,2],[-36.845489,174.822642,29928.1,2],[-36.845214,174.823499,30013.6,2],[-36.844664,174.824089,30097.6,2],[-36.844549,174.824887,30172.7,2],[-36.844837,174.825682,30253.5,2],[-36.845063,174.826502,30333.8,2],[-36.845352,174.827314,30416.2,2],[-36.845754,174.828063,30499.7,2],[-36.846409,174.828451,30583.5,2],[-36.8471,174.828761,30668.6,2],[-36.847668,174.829297,30751.0,2],[-36.847907,174.830234,30842.1,2],[-36.848152,174.831145,30931.1,2],[-36.848321,174.83209,31020.7,2],[-36.848315,174.833058,31110.4,2],[-36.848276,174.833966,31194.6,2],[-36.847963,174.83481,31280.7,2],[-36.847453,174.835489,31366.9,2],[-36.847073,174.836187,31445.1,2],[-36.847421,174.83697,31528.1,2],[-36.847754,174.837722,31607.7,2],[-36.848083,174.838504,31689.5,2],[-36.848419,174.839298,31772.7,2],[-36.848768,174.840056,31853.6,2],[-36.849152,174.840758,31932.4,2],[-36.849473,174.841429,32004.8,2],[-36.849763,174.842097,32075.3,2],[-36.850053,174.842824,32150.4,2],[-36.850276,174.843628,32229.3,2],[-36.850435,174.844445,32307.1,2],[-36.8506,174.845256,32384.6,2],[-36.850756,174.846036,32459.1,2],[-36.850878,174.846856,32536.4,2],[-36.850854,174.847715,32616.0,2],[-36.850514,174.848468,32696.0,2],[-36.850165,174.849215,32776.2,2],[-36.850004,174.85007,32857.5,2],[-36.8499,174.850923,32937.5,2],[-36.850131,174.851637,33008.8,2],[-36.850178,174.851467,33025.4,2],[-36.849967,174.850701,33100.5,2],[-36.850107,174.849741,33190.8,2],[-36.850364,174.848795,33283.3,2],[-36.850799,174.848011,33371.7,2],[-36.850979,174.847101,33458.5,2],[-36.850868,174.846189,33543.9,2],[-36.850656,174.84529,33630.7,2],[-36.850478,174.844351,33720.1,2],[-36.850283,174.843422,33809.0,2],[-36.850033,174.842523,33897.2,2],[-36.849665,174.841688,33985.5,2],[-36.849284,174.840848,34074.9,2],[-36.848883,174.840042,34162.8,2],[-36.848487,174.839225,34251.3,2],[-36.848141,174.838384,34338.9,2],[-36.847805,174.837536,34426.5,2],[-36.847431,174.836701,34515.2,2],[-36.847197,174.835818,34601.2,2],[-36.847808,174.835178,34693.5,2],[-36.848211,174.834384,34780.6,2],[-36.848351,174.833485,34865.4,2],[-36.848369,174.832515,34955.3,2],[-36.848331,174.831519,35047.6,2],[-36.848072,174.830587,35139.0,2],[-36.847831,174.829689,35226.7,2],[-36.847523,174.828868,35310.7,2],[-36.846869,174.828494,35393.9,2],[-36.84621,174.828186,35475.3,2],[-36.845628,174.827673,35557.8,2],[-36.845284,174.826873,35642.0,2],[-36.844983,174.826001,35729.8,2],[-36.84473,174.82509,35819.2,2],[-36.844604,174.824195,35903.3,2],[-36.845256,174.823606,35996.5,2],[-36.845557,174.822725,36085.2,2],[-36.845812,174.821812,36174.7,2],[-36.845784,174.820815,36267.2,2],[-36.845717,174.819841,36357.7,2],[-36.845608,174.818877,36447.9,2],[-36.845459,174.817931,36537.2,2],[-36.845605,174.817091,36616.9,2],[-36.846363,174.817152,36704.8,2],[-36.847111,174.817333,36793.0,2],[-36.847834,174.817722,36884.1,2],[-36.848512,174.818169,36972.8,2],[-36.849171,174.818578,37058.0,2],[-36.84985,174.818342,37139.5,2],[-36.850481,174.817774,37229.5,2],[-36.851019,174.817099,37317.8,2],[-36.851472,174.816352,37404.5,2],[-36.851812,174.815512,37491.8,2],[-36.852053,174.814642,37577.0,2],[-36.85182,174.813821,37657.6,2],[-36.851422,174.812978,37748.3,2],[-36.851276,174.81204,37836.7,2],[-36.85109,174.811113,37925.3,2],[-36.850916,174.810186,38013.4,2],[-36.8512,174.809331,38099.2,2],[-36.851741,174.808609,38190.8,2],[-36.852037,174.807784,38274.5,2],[-36.852246,174.806873,38362.3,2],[-36.852461,174.806087,38439.2,2],[-36.85268,174.805374,38510.0,2],[-36.852446,174.805843,38561.2,2],[-36.852231,174.806769,38650.5,2],[-36.852001,174.807669,38738.0,2],[-36.851729,174.808526,38823.4,2],[-36.85119,174.809251,38915.1,2],[-36.850859,174.81011,39003.3,2],[-36.851005,174.811059,39092.8,2],[-36.851234,174.812039,39187.4,2],[-36.851375,174.813035,39281.1,2],[-36.851713,174.813924,39372.2,2],[-36.851973,174.814765,39455.7,2],[-36.851703,174.815656,39543.9,2],[-36.851317,174.816453,39630.2,2],[-36.850834,174.817183,39718.0,2],[-36.850257,174.817831,39807.7,2],[-36.849618,174.818319,39894.4,2],[-36.848895,174.818319,39978.0,2],[-36.848195,174.817856,40069.7,2],[-36.847505,174.817428,40158.9,2],[-36.84681,174.817167,40242.9,2],[-36.846077,174.817027,40328.6,2],[-36.845431,174.817243,40406.1,2],[-36.845408,174.818162,40491.2,2],[-36.845556,174.819078,40577.8,2],[-36.845651,174.819988,40662.8,2],[-36.845707,174.820893,40746.9,2],[-36.845722,174.821811,40831.9,2],[-36.845486,174.822668,40915.8,2],[-36.845217,174.823507,40999.5,2],[-36.844658,174.824046,41081.2,2],[-36.844532,174.824871,41159.0,2],[-36.844828,174.825726,41245.3,2],[-36.84509,174.826577,41329.7,2],[-36.84537,174.827388,41411.6,2],[-36.84572,174.828072,41486.7,2],[-36.846203,174.82839,41550.0,2],[-36.846564,174.828554,41594.4,2],[-36.846875,174.828704,41633.0,2],[-36.847329,174.828951,41690.3,2],[-36.847616,174.829516,41752.2,2],[-36.847756,174.830001,41800.0,2],[-36.847756,174.830001,41800.0,3],[-36.847626,174.830053,41830.0,3],[-36.847495,174.830105,41860.0,3],[-36.847365,174.830158,41890.0,3],[-36.847235,174.83021,41920.0,3],[-36.847104,174.830263,41950.0,3],[-36.847104,174.830263,41950.0,4],[-36.84706,174.830548,41977.1,4],[-36.847252,174.830923,42018.6,4],[-36.847383,174.831305,42057.4,4],[-36.847493,174.831668,42093.6,4],[-36.847597,174.832017,42128.4,4],[-36.847689,174.832369,42162.9,4],[-36.847781,174.832714,42196.8,4],[-36.847879,174.833054,42230.5,4],[-36.847947,174.833402,42263.9,4],[-36.848012,174.833747,42297.0,4],[-36.848072,174.834102,42330.8,4],[-36.848076,174.834403,42358.9,4],[-36.847909,174.834701,42392.8,4],[-36.84775,174.835004,42426.6,4],[-36.847565,174.835285,42460.5,4],[-36.847337,174.8355,42493.8,4],[-36.847122,174.835726,42526.6,4],[-36.847008,174.836055,42560.0,4],[-36.847074,174.83641,42594.0,4],[-36.847213,174.836715,42626.7,4],[-36.84736,174.837019,42659.9,4],[-36.847505,174.837326,42693.1,4],[-36.847632,174.837628,42724.9,4],[-36.847761,174.837945,42758.1,4],[-36.847897,174.83826,42791.5,4],[-36.848032,174.838578,42825.0,4],[-36.848162,174.838889,42857.8,4],[-36.848283,174.839208,42890.7,4],[-36.848411,174.839518,42923.3,4],[-36.848549,174.839832,42956.6,4],[-36.8487,174.840127,42989.3,4],[-36.848859,174.840415,43021.9,4],[-36.849023,174.840706,43055.1,4],[-36.849161,174.841007,43087.5,4],[-36.849294,174.841322,43120.6,4],[-36.849427,174.84164,43154.1,4],[-36.849561,174.841962,43188.0,4],[-36.849699,174.842261,43220.2,4],[-36.84987,174.842555,43254.0,4],[-36.849992,174.842853,43285.3,4],[-36.850106,174.843168,43317.6,4],[-36.850181,174.84354,43353.3,4],[-36.850239,174.84389,43386.6,4],[-36.850311,174.84425,43421.2,4],[-36.850387,174.844607,43455.7,4],[-36.850458,174.844967,43490.3,4],[-36.850527,174.845315,43523.7,4],[-36.850603,174.845641,43555.4,4],[-36.850675,174.845978,43587.9,4],[-36.850737,174.846331,43621.6,4],[-36.850794,174.84668,43654.8,4],[-36.850814,174.847029,43687.5,4],[-36.850793,174.847381,43720.3,4],[-36.850734,174.847748,43755.3,4],[-36.850624,174.848079,43788.7,4],[-36.850469,174.848378,43821.9,4],[-36.850302,174.848687,43856.7,4],[-36.850157,174.849013,43891.5,4],[-36.850053,174.849351,43925.2,4],[-36.849973,174.849706,43959.7,4],[-36.849916,174.850069,43994.2,4],[-36.849858,174.85043,44028.4,4],[-36.84984,174.850806,44063.6,4],[-36.84987,174.851165,44097.3,4],[-36.849995,174.851504,44132.1,4],[-36.85018,174.851814,44168.2,4],[-36.850347,174.852122,44202.8,4],[-36.85052,174.852418,44237.0,4],[-36.85068,174.852734,44271.9,4],[-36.850807,174.853048,44304.7,4],[-36.850868,174.853392,44337.6,4],[-36.850906,174.853734,44369.7,4],[-36.85091,174.854075,44401.6,4],[-36.850903,174.85441,44432.8,4],[-36.850927,174.854762,44465.8,4],[-36.850903,174.855143,44501.4,4],[-36.850846,174.855509,44536.1,4],[-36.850897,174.855408,44547.3,4],[-36.850955,174.855009,44585.1,4],[-36.850977,174.854651,44618.5,4],[-36.850983,174.854328,44648.7,4],[-36.850963,174.85391,44687.7,4],[-36.850962,174.853537,44722.5,4],[-36.850906,174.853171,44757.3,4],[-36.850811,174.852811,44792.6,4],[-36.850651,174.852491,44827.8,4],[-36.850464,174.852188,44863.5,4],[-36.850275,174.85186,44901.2,4],[-36.850096,174.851524,44938.8,4],[-36.849942,174.851189,44974.9,4],[-36.84988,174.850802,45011.6,4],[-36.849912,174.850429,45046.7,4],[-36.849984,174.850058,45082.3,4],[-36.850054,174.849679,45118.5,4],[-36.85013,174.84931,45154.1,4],[-36.850228,174.848954,45189.1,4],[-36.850359,174.848621,45223.8,4],[-36.850533,174.84831,45259.2,4],[-36.850711,174.848003,45294.5,4],[-36.850822,174.84765,45329.9,4],[-36.850873,174.847269,45365.9,4],[-36.850864,174.846884,45401.9,4],[-36.850838,174.846507,45437.1,4],[-36.850788,174.846134,45472.4,4],[-36.850703,174.845778,45507.1,4],[-36.850622,174.845428,45541.0,4],[-36.850557,174.845072,45575.1,4],[-36.850492,174.844717,45609.0,4],[-36.850413,174.844363,45643.3,4],[-36.85033,174.844007,45677.9,4],[-36.850261,174.843645,45712.6,4],[-36.850184,174.843299,45746.1,4],[-36.850083,174.842948,45780.9,4],[-36.849966,174.842617,45814.6,4],[-36.849825,174.842315,45847.3,4],[-36.84968,174.842027,45879.0,4],[-36.849555,174.841707,45912.2,4],[-36.849415,174.841375,45947.1,4],[-36.849285,174.841068,45979.6,4],[-36.849129,174.840747,46014.6,4],[-36.848958,174.840422,46050.9,4],[-36.848785,174.840113,46086.1,4],[-36.848602,174.839788,46123.1,4],[-36.848467,174.839452,46158.1,4],[-36.848321,174.83912,46193.5,4],[-36.84818,174.838783,46229.0,4],[-36.848031,174.838456,46264.1,4],[-36.8479,174.83812,46299.0,4],[-36.847769,174.837782,46333.9,4],[-36.847635,174.837444,46369.1,4],[-36.847482,174.837108,46405.1,4],[-36.84732,174.836792,46440.2,4],[-36.847184,174.836477,46473.6,4],[-36.847078,174.836131,46508.1,4],[-36.847137,174.835772,46542.3,4],[-36.847348,174.835526,46575.9,4],[-36.847593,174.835316,46610.5,4],[-36.847799,174.835047,46645.2,4],[-36.847954,174.834724,46680.3,4],[-36.848118,174.834386,46717.2,4],[-36.848215,174.834021,46753.1,4],[-36.848251,174.833643,46788.6,4],[-36.848246,174.833267,46823.6,4],[-36.848247,174.8329,46857.9,4],[-36.848259,174.832529,46892.5,4],[-36.848237,174.832156,46927.4,4],[-36.848166,174.831814,46960.3,4],[-36.847864,174.831803,46995.6,4],[-36.847607,174.831976,47029.6,4],[-36.847688,174.832347,47065.4,4],[-36.847785,174.832698,47100.0,4],[-36.847879,174.833049,47134.6,4],[-36.847952,174.833412,47169.5,4],[-36.848009,174.83377,47203.5,4],[-36.84808,174.834122,47237.4,4],[-36.848054,174.834433,47266.6,4],[-36.847894,174.834743,47300.9,4],[-36.847733,174.835035,47334.0,4],[-36.847541,174.835306,47367.8,4],[-36.847306,174.83552,47401.7,4],[-36.847088,174.835775,47436.5,4],[-36.846997,174.836131,47471.3,4],[-36.847103,174.836487,47506.7,4],[-36.847258,174.836806,47541.5,4],[-36.847416,174.837116,47575.8,4],[-36.847554,174.837431,47609.3,4],[-36.847679,174.837748,47642.3,4],[-36.847812,174.838071,47676.2,4],[-36.847952,174.838402,47711.0,4],[-36.848077,174.838736,47745.4,4],[-36.848211,174.839048,47778.4,4],[-36.848348,174.839361,47811.7,4],[-36.848478,174.839678,47845.0,4],[-36.848614,174.84,47878.9,4],[-36.848786,174.840298,47913.2,4],[-36.848954,174.840587,47946.5,4],[-36.84911,174.840878,47979.2,4],[-36.849264,174.841195,48013.8,4],[-36.849409,174.841507,48047.3,4],[-36.849544,174.841827,48081.1,4],[-36.849671,174.842146,48114.4,4],[-36.849811,174.842467,48148.4,4],[-36.849954,174.84277,48181.2,4],[-36.850067,174.843085,48213.4,4],[-36.850155,174.843428,48247.1,4],[-36.850222,174.843771,48280.0,4],[-36.850287,174.844124,48313.7,4],[-36.850353,174.844481,48347.9,4],[-36.850427,174.844845,48383.0,4],[-36.850507,174.845185,48416.0,4],[-36.85057,174.845516,48447.8,4],[-36.850645,174.845844,48479.5,4],[-36.850719,174.846184,48512.4,4],[-36.850774,174.846534,48545.7,4],[-36.850806,174.846882,48578.3,4],[-36.850824,174.84723,48610.9,4],[-36.850767,174.847604,48646.3,4],[-36.850671,174.847951,48680.6,4],[-36.850539,174.848249,48712.4,4],[-36.850366,174.848532,48745.5,4],[-36.850213,174.848846,48779.9,4],[-36.850106,174.849171,48812.7,4],[-36.850027,174.849505,48845.1,4],[-36.849962,174.84986,48879.1,4],[-36.849897,174.850207,48912.3,4],[-36.849847,174.850565,48946.2,4],[-36.849831,174.850916,48979.0,4],[-36.849883,174.851256,49011.3,4],[-36.850015,174.851564,49043.9,4],[-36.850186,174.851839,49076.4,4],[-36.850352,174.852134,49109.9,4],[-36.850523,174.852424,49143.6,4],[-36.850679,174.852733,49177.6,4],[-36.850793,174.853027,49208.1,4],[-36.850845,174.853365,49240.2,4],[-36.850887,174.853715,49273.2,4],[-36.850913,174.854052,49304.8,4],[-36.850931,174.854381,49335.6,4],[-36.850932,174.854706,49365.9,4],[-36.850891,174.85507,49400.2,4],[-36.850844,174.855431,49434.2,4],[-36.850871,174.855469,49439.0,4],[-36.850943,174.855083,49475.9,4],[-36.850961,174.85472,49509.8,4],[-36.850976,174.854386,49541.1,4],[-36.850993,174.854015,49575.7,4],[-36.850962,174.853627,49612.1,4],[-36.850908,174.853248,49648.0,4],[-36.850823,174.852892,49682.6,4],[-36.850666,174.852554,49719.0,4],[-36.850491,174.852236,49755.1,4],[-36.850321,174.851918,49790.7,4],[-36.850146,174.851606,49826.3,4],[-36.84999,174.8513,49860.1,4],[-36.849891,174.850957,49894.1,4],[-36.849897,174.850585,49928.8,4],[-36.849953,174.850217,49963.7,4],[-36.850022,174.84985,49998.9,4],[-36.850094,174.849478,50034.5,4],[-36.85019,174.849119,50069.9,4],[-36.850307,174.848786,50103.8,4],[-36.850461,174.848481,50137.4,4],[-36.850636,174.848194,50171.1,4],[-36.850777,174.847871,50205.4,4],[-36.850857,174.84751,50240.3,4],[-36.850885,174.847137,50275.3,4],[-36.85087,174.846761,50310.3,4],[-36.850842,174.84639,50345.1,4],[-36.850776,174.846032,50379.4,4],[-36.850691,174.845681,50413.6,4],[-36.850632,174.845313,50448.6,4],[-36.850546,174.844952,50483.7,4],[-36.850462,174.844599,50518.0,4],[-36.850387,174.844251,50551.7,4],[-36.850324,174.843886,50586.4,4],[-36.850254,174.843542,50619.6,4],[-36.850165,174.843205,50652.7,4],[-36.85006,174.842863,50686.8,4],[-36.849949,174.842527,50720.7,4],[-36.849782,174.842228,50754.7,4],[-36.849673,174.841907,50787.3,4],[-36.849551,174.841591,50820.0,4],[-36.849404,174.841274,50854.2,4],[-36.849236,174.840976,50888.2,4],[-36.849079,174.840663,50922.6,4],[-36.848925,174.840352,50956.7,4],[-36.848752,174.840051,50991.2,4],[-36.848601,174.839732,51025.8,4],[-36.848456,174.839412,51060.2,4],[-36.848312,174.839095,51094.1,4],[-36.848178,174.83877,51128.3,4],[-36.848048,174.838436,51162.9,4],[-36.847905,174.838115,51197.1,4],[-36.847777,174.837784,51231.4,4],[-36.847629,174.837464,51265.9,4],[-36.847485,174.837143,51300.2,4],[-36.847355,174.836817,51334.1,4],[-36.847222,174.836496,51367.8,4],[-36.847104,174.836155,51402.5,4],[-36.847125,174.835803,51435.4,4],[-36.847311,174.835546,51467.8,4],[-36.847547,174.835345,51501.1,4],[-36.847761,174.835098,51535.0,4],[-36.84793,174.834792,51569.6,4],[-36.848073,174.834483,51602.9,4],[-36.848186,174.834129,51638.5,4],[-36.848227,174.833708,51678.0,4],[-36.848227,174.833305,51715.6,4],[-36.848244,174.832902,51753.2,4],[-36.848251,174.8325,51790.8,4],[-36.848229,174.832107,51827.5,4],[-36.848113,174.831764,51862.2,4],[-36.847797,174.831588,51902.5,4],[-36.847677,174.831101,51950.0,4]];
+
+// ── Map ───────────────────────────────────────────────────────────────────────
+ 
+let map = null;
+let mapAthleteMarkers = {}; // id -> L.circleMarker
+let mapRouteLines = [];
+const MAP_STYLE_URL = 'https://{s}.basemaps.cartocdn.com/rastertiles/light_nolabels/{z}/{x}/{y}{r}.png';
+const MAP_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
+ 
+function initMap() {
+  if (map) return;
+ 
+  map = L.map('race-map', {
+    zoomControl: true,
+    attributionControl: true,
+    scrollWheelZoom: true,
+  });
+ 
+  // CartoDB Light No Labels — minimalist, shows land/sea/roads without clutter
+  L.tileLayer(MAP_STYLE_URL, {
+    attribution: MAP_ATTR,
+    subdomains: 'abcd',
+    maxZoom: 19,
+  }).addTo(map);
+ 
+  // Override Leaflet's default light tile attribution text colour so it's readable on dark UI
+  map.getContainer().style.background = '#1e232f';
+ 
+  // Draw route segments as coloured polylines
+  const segGroups = [[], [], [], [], []];
+  TRACK.forEach(pt => segGroups[pt[3]].push([pt[0], pt[1]]));
+ 
+  const segNames = ['Swim','T1','Bike','T2','Run'];
+  segGroups.forEach((pts, i) => {
+    if (pts.length < 2) return;
+    const line = L.polyline(pts, {
+      color: TRACK_SEG_COLORS[i],
+      weight: i === 2 ? 3 : 4,   // bike slightly thinner (long route)
+      opacity: 0.75,
+      smoothFactor: 1,
+    }).addTo(map);
+    mapRouteLines.push(line);
+  });
+ 
+  // Start marker
+  const startPt = TRACK[0];
+  L.circleMarker([startPt[0], startPt[1]], {
+    radius: 7, color: '#e8eaf0', fillColor: '#29b6c8', fillOpacity: 1, weight: 2
+  }).addTo(map).bindTooltip('Start', { permanent: false, direction: 'top' });
+ 
+  // Finish marker — checkerboard flag
+  const finPt = TRACK[TRACK.length - 1];
+  const flagSize = 20;
+  const flagSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${flagSize}" height="${flagSize}" viewBox="0 0 20 20">
+    <circle cx="10" cy="10" r="9" fill="#0d0f14" stroke="#e8eaf0" stroke-width="1.5"/>
+    <clipPath id="cc"><circle cx="10" cy="10" r="8"/></clipPath>
+    <g clip-path="url(#cc)">
+      <rect width="20" height="20" fill="#e8eaf0"/>
+      <rect x="0" y="0"  width="5" height="5" fill="#0d0f14"/>
+      <rect x="10" y="0"  width="5" height="5" fill="#0d0f14"/>
+      <rect x="5" y="5"  width="5" height="5" fill="#0d0f14"/>
+      <rect x="15" y="5" width="5" height="5" fill="#0d0f14"/>
+      <rect x="0" y="10" width="5" height="5" fill="#0d0f14"/>
+      <rect x="10" y="10" width="5" height="5" fill="#0d0f14"/>
+      <rect x="5" y="15" width="5" height="5" fill="#0d0f14"/>
+      <rect x="15" y="15" width="5" height="5" fill="#0d0f14"/>
+    </g>
+  </svg>`;
+  const finIcon = L.divIcon({
+    className: '',
+    html: flagSvg,
+    iconSize: [flagSize, flagSize],
+    iconAnchor: [flagSize / 2, flagSize / 2],
+  });
+  L.marker([finPt[0], finPt[1]], { icon: finIcon })
+    .addTo(map)
+    .bindTooltip('Finish', { permanent: false, direction: 'top', offset: [0, -4] });
+ 
+  // Fit map to full route
+  const allLatLngs = TRACK.map(p => [p[0], p[1]]);
+  map.fitBounds(L.latLngBounds(allLatLngs), { padding: [28, 28] });
+}
+ 
+// Given a cumulative distance, return interpolated [lat, lon] on the track
+function latLngAtDist(dist) {
+  if (dist <= 0) return [TRACK[0][0], TRACK[0][1]];
+  if (dist >= TRACK[TRACK.length - 1][2]) return [TRACK[TRACK.length - 1][0], TRACK[TRACK.length - 1][1]];
+  // Binary search for bracketing points
+  let lo = 0, hi = TRACK.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    TRACK[mid][2] <= dist ? lo = mid : hi = mid;
+  }
+  const a = TRACK[lo], b = TRACK[hi];
+  const span = b[2] - a[2];
+  const frac = span > 0 ? (dist - a[2]) / span : 0;
+  return [a[0] + frac * (b[0] - a[0]), a[1] + frac * (b[1] - a[1])];
+}
+ 
+function updateMap() {
+  if (!map) { initMap(); }
+  if (!athletes.length) {
+    Object.values(mapAthleteMarkers).forEach(m => map.removeLayer(m));
+    mapAthleteMarkers = {};
+    return;
+  }
+ 
+  const maxT = Math.max(...athletes.map(athleteTotalTime));
+  const scrubT = scrubFrac * maxT;
+ 
+  // Remove markers for deleted athletes
+  const currentIds = new Set(athletes.map(a => a.id));
+  Object.keys(mapAthleteMarkers).forEach(id => {
+    if (!currentIds.has(parseInt(id))) {
+      map.removeLayer(mapAthleteMarkers[id]);
+      delete mapAthleteMarkers[id];
+    }
+  });
+ 
+  // Compute each athlete's current distance and rank (1st = furthest)
+  const positions = athletes.map(a => {
+    const t = Math.min(scrubT, athleteTotalTime(a));
+    const dist = distAtTime(a, t);
+    const [lat, lng] = latLngAtDist(dist);
+    return { a, t, dist, lat, lng };
+  });
+  positions.sort((a, b) => b.dist - a.dist);
+ 
+  // Rank badge colours
+  const rankColors  = ['#f59e0b', '#9ca3af', '#b07040', '#3a3f52'];
+  const rankLabels  = ['1st', '2nd', '3rd', '4th'];
+ 
+  positions.forEach(({ a, dist, lat, lng }, rank) => {
+    const rankColor = rankColors[Math.min(rank, rankColors.length - 1)];
+    const rankLabel = rankLabels[Math.min(rank, rankLabels.length - 1)] || `${rank + 1}th`;
+ 
+    // Icon: athlete's colour circle with initials + rank badge in top-right corner
+    const html = `
+      <div style="position:relative;width:28px;height:28px;">
+        <div style="
+          width:28px;height:28px;border-radius:50%;
+          background:${a.color};
+          border:2.5px solid #0d0f14;
+          display:flex;align-items:center;justify-content:center;
+          font-family:'Barlow Condensed',sans-serif;font-size:11px;font-weight:700;
+          color:#0d0f14;line-height:1;
+          box-shadow:0 2px 6px rgba(0,0,0,0.55);">
+          ${a.name.slice(0, 2).toUpperCase()}
+        </div>
+        <div style="
+          position:absolute;top:-5px;right:-7px;
+          background:${rankColor};
+          color:#0d0f14;
+          font-family:'Barlow Condensed',sans-serif;
+          font-size:9px;font-weight:900;
+          line-height:1;
+          padding:2px 4px;
+          border-radius:4px;
+          border:1.5px solid #0d0f14;
+          white-space:nowrap;
+          box-shadow:0 1px 3px rgba(0,0,0,0.5);">
+          ${rankLabel}
+        </div>
+      </div>`;
+ 
+    const icon = L.divIcon({
+      className: '',
+      html,
+      iconSize: [28, 28],
+      iconAnchor: [14, 14],
+    });
+ 
+    const tooltipText = `${a.name} · ${rankLabel}`;
+ 
+    if (mapAthleteMarkers[a.id]) {
+      mapAthleteMarkers[a.id].setLatLng([lat, lng]);
+      mapAthleteMarkers[a.id].setIcon(icon);
+      mapAthleteMarkers[a.id].setTooltipContent(tooltipText);
+    } else {
+      mapAthleteMarkers[a.id] = L.marker([lat, lng], { icon })
+        .addTo(map)
+        .bindTooltip(tooltipText, { permanent: false, direction: 'top', offset: [0, -14] });
+    }
+  });
+}
+ 
+// ── Sample data ───────────────────────────────────────────────────────────────
+
+function loadSample() {
+  const samples = [
+    { name: 'PC', swim: '24:05', t1: '1:21', bike: '61:47', t2: '1:18', run: '39:12', color: '#29b6c8' },
+    { name: 'JW', swim: '28:08', t1: '2:13', bike: '59:21', t2: '1:06', run: '42:31', color: '#f59e0b' },
+    { name: 'CD', swim: '23:46', t1: '1:35', bike: '59:52', t2: '1:04', run: '39:08', color: '#f87171' },
+    { name: 'NR', swim: '20:58', t1: '1:04', bike: '65:03', t2: '1:14', run: '48:24', color: '#a78bfa' },
+  ];
+  samples.forEach(s => {
+    athletes.push({
+      id: Date.now() + Math.random(), name: s.name, color: s.color,
+      splits: { swim: parseTime(s.swim), t1: parseTime(s.t1), bike: parseTime(s.bike), t2: parseTime(s.t2), run: parseTime(s.run) }
+    });
+  });
+  render();
+}
+
+loadSample();
+</script>
+</body>
+</html>
